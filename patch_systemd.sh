@@ -2,6 +2,9 @@
 USER=$(whoami)
 if [[ ${USER} == "root" ]]
 then
+    mkdir -p /var/empty
+	chown root:root /var/empty
+	chmod 755 /var/empty
 	cat > /etc/systemd/system/sshd.service << EOF
 [Unit]
 Description=OpenBSD Secure Shell server
