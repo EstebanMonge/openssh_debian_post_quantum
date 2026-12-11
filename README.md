@@ -45,9 +45,24 @@ But I think that strategy worked… **this repository is a proof of that.**
 
 ## 📦 Installation
 
+Build the packages with `./script.sh` (set `SIGN_KEY='Name <mail>'` to sign them).
+
+OpenSSH 10.2 needs OpenSSL >= 1.1.1. On Debian 9 (OpenSSL 1.1.0) the script also
+builds an `openssl3` package (OpenSSL 3.5 LTS in `/usr/local`) that does not
+replace Debian's `openssl`/`libssl` packages.
+
 ```bash
-# Example for Debian 10 (Buster)
-sudo apt install ./openssh${version}.deb
-# Patch your systemd unit... you can find a script that do the same on the repository
-sudo systemctl restart ssh
+# Debian 9 (Stretch)
+sudo apt install ./openssl3_${openssl_version}-1_amd64.deb ./openssh_${version}-1_amd64.deb
+# Debian 10 (Buster)
+sudo apt install ./openssh_${version}-1_amd64.deb
+
+# Point ssh.service to /usr/local/sbin/sshd (systemd drop-in) and freeze
+# Debian's openssh packages. Keep your current session open while testing.
+sudo ./patch_systemd.sh
+# Undo: sudo ./patch_systemd.sh --revert
 ```
+
+⚠️ `patch_systemd.sh` puts Debian's openssh packages on hold: apt will no longer
+install their security updates. Keep `/usr/local` up to date by rebuilding with
+`script.sh` (for OpenSSL fixes, only the `openssl3` package needs a rebuild).

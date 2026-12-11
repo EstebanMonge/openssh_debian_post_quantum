@@ -1,93 +1,235 @@
 #!/bin/bash
+# Build post-quantum capable OpenSSH .deb packages (installed into /usr/local)
+# for old Debian releases.
+#
+# If the system OpenSSL is older than 1.1.1 (Debian 9 ships 1.1.0), two
+# packages are built:
+#   openssl3  OpenSSL 3.5 in /usr/local (does not replace Debian's
+#             openssl/libssl packages; uses the system CA certificates)
+#   openssh   OpenSSH in /usr/local, linked against it, depends on it
+# OpenSSL security fixes then only need a new openssl3 package.
+# Otherwise (Debian 10+) only openssh is built, against the system libssl.
+set -euo pipefail
 
-openssh_version='10.2p1'
-build_dir=$HOME/build_package
+openssh_version="${OPENSSH_VERSION:-10.2p1}"
+openssl_version="${OPENSSL_VERSION:-3.5.10}"
+build_dir="${BUILD_DIR:-$HOME/build_package}"
+# Set SIGN_KEY='Name <mail>' to sign; unset builds unsigned packages.
+sign_key="${SIGN_KEY:-}"
+# auto: build openssl3 only when the system OpenSSL is too old.
+# yes/no: force.
+own_openssl="${OWN_OPENSSL:-auto}"
 
-if [[ -f /usr/bin/tar ]]
-then
-	tar_path="/usr/bin/tar"
-else
-	tar_path="/bin/tar"
+ssl_pkg=openssl3
+ssl_prefix=/usr/local
+maintainer='Esteban Monge <estebanmonge@riseup.net>'
+
+if [[ $(id -u) -eq 0 ]]; then SUDO=""; else SUDO="sudo"; fi
+
+build_deb() {
+	if [[ -n ${sign_key} ]]; then
+		debuild -k"${sign_key}"
+	else
+		debuild -us -uc
+	fi
+}
+
+$SUDO apt-get update
+$SUDO apt-get install -y build-essential zlib1g-dev libssl-dev libpam0g-dev \
+	libedit-dev libaudit-dev dh-make devscripts debhelper wget perl
+
+mkdir -p "${build_dir}"
+cd "${build_dir}"
+
+# --- Decide whether the system OpenSSL is good enough (>= 1.1.1) ----------
+if [[ ${own_openssl} == auto ]]; then
+	sys_ssl=$(dpkg-query -W -f='${Version}' libssl-dev 2>/dev/null || echo 0)
+	if dpkg --compare-versions "${sys_ssl}" lt 1.1.1; then
+		own_openssl=yes
+	else
+		own_openssl=no
+	fi
 fi
 
-sudo /usr/bin/apt-get update
-sudo /usr/bin/apt-get install build-essential zlib1g-dev libssl-dev libpam0g-dev libedit-dev libaudit-dev dh-make devscripts
-if [[ ! -d ${build_dir} ]]
-then
-	mkdir ${build_dir}
-fi
-cd ${build_dir} 
-if [[ ! -f openssh-${openssh_version}.tar.gz ]]
-then
-	/usr/bin/wget https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-${openssh_version}.tar.gz
-fi
-${tar_path} -zxvf openssh-${openssh_version}.tar.gz
-cp openssh-${openssh_version}.tar.gz openssh_${openssh_version}.orig.tar.gz
-cd ${build_dir}/openssh-${openssh_version}
-/usr/bin/dh_make -y -s -f ../openssh-${openssh_version}.tar.gz
-cat > ${build_dir}/openssh-${openssh_version}/debian/rules << EOF
+# --- openssl3 package -----------------------------------------------------
+if [[ ${own_openssl} == yes ]]; then
+	tarball="openssl-${openssl_version}.tar.gz"
+	url="https://github.com/openssl/openssl/releases/download/openssl-${openssl_version}"
+	[[ -f ${tarball} ]] || wget "${url}/${tarball}"
+	[[ -f ${tarball}.sha256 ]] || wget "${url}/${tarball}.sha256"
+	echo "$(awk '{print $1}' "${tarball}.sha256")  ${tarball}" | sha256sum -c -
+
+	ssl_src="${build_dir}/${ssl_pkg}-${openssl_version}"
+	rm -rf "openssl-${openssl_version}" "${ssl_src}"
+	tar -zxf "${tarball}"
+	mv "openssl-${openssl_version}" "${ssl_src}"
+	cd "${ssl_src}"
+	/usr/bin/dh_make -y -s -p "${ssl_pkg}_${openssl_version}" -f "../${tarball}"
+	rm -f debian/*.ex debian/*.EX debian/README*
+
+	# openssldir=/usr/lib/ssl: use Debian's CA certificates and openssl.cnf
+	# (owned by Debian's openssl package; nothing is installed there).
+	# rpath: binaries find libcrypto/libssl in /usr/local/lib directly.
+	# Everything is installed to debian/tmp (headers included, used to build
+	# OpenSSH); the package only ships the runtime files listed below.
+	cat > debian/rules << EOF
 #!/usr/bin/make -f
-# -*- makefile -*-
 export DH_VERBOSE = 1
 
 %:
-	dh \$@ --without=usrlocal
+	dh \$@
+
+override_dh_auto_configure:
+	./Configure linux-x86_64 shared no-tests no-docs \\
+		--prefix=${ssl_prefix} --openssldir=/usr/lib/ssl \\
+		--libdir=lib -Wl,-rpath,${ssl_prefix}/lib
+
+override_dh_auto_test:
+	@echo "Skipping OpenSSL tests"
+
+override_dh_auto_install:
+	\$(MAKE) DESTDIR=\$(CURDIR)/debian/tmp install_sw
+
+override_dh_install:
+	dh_install --sourcedir=debian/tmp
+
+override_dh_usrlocal:
+	@echo "Skipping dh_usrlocal because we intentionally install to /usr/local"
+
+# Not a Debian library package: no shlibs/symbols files.
+override_dh_makeshlibs:
+
+override_dh_shlibdeps:
+	dh_shlibdeps -l\$(CURDIR)/debian/${ssl_pkg}${ssl_prefix}/lib
+EOF
+
+	# c_rehash is left out on purpose: /usr/local/bin comes first in PATH
+	# and update-ca-certificates must keep using Debian's /usr/bin/c_rehash.
+	cat > debian/${ssl_pkg}.install << EOF
+usr/local/bin/openssl
+usr/local/lib/libcrypto.so.3
+usr/local/lib/libssl.so.3
+usr/local/lib/engines-3
+usr/local/lib/ossl-modules
+EOF
+
+	# /usr/local/lib is in Debian's ld.so.conf: refresh the linker cache.
+	echo "activate-noawait ldconfig" > debian/${ssl_pkg}.triggers
+
+	cat > debian/control << EOF
+Source: ${ssl_pkg}
+Section: libs
+Priority: optional
+Maintainer: ${maintainer}
+Build-Depends: debhelper (>= 10), perl
+Standards-Version: 4.1.3
+Homepage: https://www.openssl.org/
+
+Package: ${ssl_pkg}
+Architecture: any
+Depends: \${shlibs:Depends}, \${misc:Depends}
+Description: OpenSSL ${openssl_version} (/usr/local)
+ Upstream OpenSSL ${openssl_version} (LTS) built for legacy Debian releases,
+ installed under /usr/local. It does not replace Debian's openssl/libssl
+ packages; it uses the system CA certificates in /usr/lib/ssl.
+EOF
+	build_deb
+	cd "${build_dir}"
+fi
+
+# --- OpenSSH --------------------------------------------------------------
+if [[ ! -f openssh-${openssh_version}.tar.gz ]]; then
+	wget "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-${openssh_version}.tar.gz"
+fi
+rm -rf "openssh-${openssh_version}"
+tar -zxf "openssh-${openssh_version}.tar.gz"
+cp "openssh-${openssh_version}.tar.gz" "openssh_${openssh_version}.orig.tar.gz"
+cd "${build_dir}/openssh-${openssh_version}"
+/usr/bin/dh_make -y -s -f "../openssh-${openssh_version}.tar.gz"
+rm -f debian/*.ex debian/*.EX
+
+ssl_configure_flags=""
+ssl_rules_env=""
+ssl_shlibdeps="dh_shlibdeps"
+ssl_depends=""
+if [[ ${own_openssl} == yes ]]; then
+	# Build against the staged openssl3 tree; at runtime the rpath
+	# points to the installed ${ssl_prefix}/lib.
+	staged="${ssl_src}/debian/tmp${ssl_prefix}"
+	ssl_configure_flags="--with-ssl-dir=${staged} --with-ldflags=-Wl,-rpath,${ssl_prefix}/lib"
+	# configure runs test programs that need the staged libcrypto.
+	ssl_rules_env="export LD_LIBRARY_PATH = ${staged}/lib"
+	# libcrypto.so.3 belongs to no installed package: depend on it explicitly.
+	ssl_shlibdeps="dh_shlibdeps -l${staged}/lib -- --ignore-missing-info"
+	ssl_depends="${ssl_pkg} (>= ${openssl_version}), "
+fi
+
+# Notes on configure flags:
+#  - sd_notify support is built in on Linux (no --with-systemd needed).
+#  - --with-tcp-wrappers was removed upstream in 6.7.
+#  - --with-ssl-engine dropped: ENGINE is deprecated in OpenSSL 3.
+cat > debian/rules << EOF
+#!/usr/bin/make -f
+export DH_VERBOSE = 1
+${ssl_rules_env}
+
+%:
+	dh \$@
 
 override_dh_auto_configure:
 	dh_auto_configure -- \\
 	        --disable-strip \\
 	        --with-mantype=doc \\
 	        --with-4in6 \\
-	        --with-libs=-lcrypt \\
-	        --with-tcp-wrappers \\
+	        --with-libs="-lcrypt" \\
 	        --with-pam \\
 	        --with-libedit \\
-	        --with-ssl-engine \\
 	        --with-audit=linux \\
-	        --with-systemd \\
+	        --with-privsep-path=/var/empty \\
 	        --prefix=/usr/local \\
-	        --sysconfdir=/etc/ssh
+	        --sysconfdir=/etc/ssh ${ssl_configure_flags}
 
+override_dh_auto_test:
+	@echo "Skipping upstream regress tests"
 
 override_dh_auto_install:
-	# Install under debian/tmp but preserve /usr/local structure
 	dh_auto_install --destdir=\$(CURDIR)/debian/tmp
 
 override_dh_install:
-	# Copy from debian/tmp to package dir
 	dh_install --sourcedir=debian/tmp
 
-# Disable dh_usrlocal entirely
 override_dh_usrlocal:
 	@echo "Skipping dh_usrlocal because we intentionally install to /usr/local"
 
-#override_dh_systemd_enable:
-#	dh_systemd_enable -popenssh-server --name ssh ssh-local.service
-#	dh_systemd_enable -popenssh-server --name ssh --no-enable ssh-local.socket
+override_dh_shlibdeps:
+	${ssl_shlibdeps}
 EOF
-cat > ${build_dir}/openssh-${openssh_version}/debian/openssh.install << EOF
-#! /usr/bin/dh-exec
 
+cat > debian/openssh.install << EOF
 usr/local/bin/*
 usr/local/sbin/*
 usr/local/lib/x86_64-linux-gnu/*
 usr/local/share/man/*
 EOF
-cat > ${build_dir}/openssh-${openssh_version}/debian/control << EOF
+
+cat > debian/control << EOF
 Source: openssh
-Section: unknown
+Section: net
 Priority: optional
-Maintainer: Esteban Monge <estebanmonge@riseup.net>
-Build-Depends: debhelper (>= 10), autotools-dev
+Maintainer: ${maintainer}
+Build-Depends: debhelper (>= 10)
 Standards-Version: 4.1.3
-Homepage: <insert the upstream URL, if relevant>
-#Vcs-Browser: https://salsa.debian.org/debian/openssh
-#Vcs-Git: https://salsa.debian.org/debian/openssh.git
+Homepage: https://www.openssh.com/portable.html
 
 Package: openssh
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
-Description: <insert up to 60 chars description>
- <insert long description, indented with spaces>
+Depends: ${ssl_depends}\${shlibs:Depends}, \${misc:Depends}
+Description: OpenSSH ${openssh_version} with post-quantum key exchange (/usr/local)
+ Upstream OpenSSH ${openssh_version} built for legacy Debian releases, installed
+ under /usr/local. Supports mlkem768x25519-sha256 and sntrup761x25519-sha512.
 EOF
-/usr/bin/debuild -k'Esteban Monge <estebanmonge@riseup.net>'
+build_deb
+
+echo
+echo "Packages built in ${build_dir}:"
+ls -1 "${build_dir}"/*.deb | grep -v dbgsym
