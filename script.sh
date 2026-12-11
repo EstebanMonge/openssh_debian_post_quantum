@@ -66,6 +66,9 @@ if [[ ${own_openssl} == yes ]]; then
 	cd "${ssl_src}"
 	/usr/bin/dh_make -y -s -p "${ssl_pkg}_${openssl_version}" -f "../${tarball}"
 	rm -f debian/*.ex debian/*.EX debian/README*
+	# dh_make >= 2.2020 (Debian 11+) sets the compat level through
+	# debhelper-compat in debian/control, which is overwritten below.
+	echo 10 > debian/compat
 
 	# openssldir=/usr/lib/ssl: use Debian's CA certificates and openssl.cnf
 	# (owned by Debian's openssl package; nothing is installed there).
@@ -147,6 +150,8 @@ cp "openssh-${openssh_version}.tar.gz" "openssh_${openssh_version}.orig.tar.gz"
 cd "${build_dir}/openssh-${openssh_version}"
 /usr/bin/dh_make -y -s -f "../openssh-${openssh_version}.tar.gz"
 rm -f debian/*.ex debian/*.EX
+# Compat level 10 works with debhelper 10 (Debian 9) through 13 (Debian 11).
+echo 10 > debian/compat
 
 ssl_configure_flags=""
 ssl_rules_env=""

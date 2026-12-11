@@ -54,7 +54,7 @@ replace Debian's `openssl`/`libssl` packages.
 ```bash
 # Debian 9 (Stretch)
 sudo apt install ./openssl3_${openssl_version}-1_amd64.deb ./openssh_${version}-1_amd64.deb
-# Debian 10 (Buster)
+# Debian 10 (Buster) and Debian 11 (Bullseye)
 sudo apt install ./openssh_${version}-1_amd64.deb
 
 # Point ssh.service to /usr/local/sbin/sshd (systemd drop-in) and freeze
