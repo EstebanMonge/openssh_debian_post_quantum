@@ -20,6 +20,7 @@ sign_key="${SIGN_KEY:-}"
 # yes/no: force.
 own_openssl="${OWN_OPENSSL:-auto}"
 
+arch=$(dpkg --print-architecture)
 ssl_pkg=openssl3
 ssl_prefix=/usr/local
 maintainer='Esteban Monge <estebanmonge@riseup.net>'
@@ -53,6 +54,16 @@ fi
 
 # --- openssl3 package -----------------------------------------------------
 if [[ ${own_openssl} == yes ]]; then
+	# Use Debian's architecture, not OpenSSL's auto-detection: that one looks
+	# at the kernel and is wrong in a 32-bit system on a 64-bit kernel.
+	case "${arch}" in
+		amd64) ssl_target=linux-x86_64 ;;
+		arm64) ssl_target=linux-aarch64 ;;
+		i386)  ssl_target=linux-elf ;;
+		armhf) ssl_target=linux-armv4 ;;
+		*) echo "No OpenSSL target known for architecture ${arch}" >&2; exit 1 ;;
+	esac
+
 	tarball="openssl-${openssl_version}.tar.gz"
 	url="https://github.com/openssl/openssl/releases/download/openssl-${openssl_version}"
 	[[ -f ${tarball} ]] || wget "${url}/${tarball}"
@@ -83,7 +94,7 @@ export DH_VERBOSE = 1
 	dh \$@
 
 override_dh_auto_configure:
-	./Configure linux-x86_64 shared no-tests no-docs \\
+	./Configure ${ssl_target} shared no-tests no-docs \\
 		--prefix=${ssl_prefix} --openssldir=/usr/lib/ssl \\
 		--libdir=lib -Wl,-rpath,${ssl_prefix}/lib
 
@@ -173,6 +184,8 @@ fi
 #  - sd_notify support is built in on Linux (no --with-systemd needed).
 #  - --with-tcp-wrappers was removed upstream in 6.7.
 #  - --with-ssl-engine dropped: ENGINE is deprecated in OpenSSL 3.
+#  - --libexecdir: same path on every architecture (debhelper's default has
+#    the multiarch triplet). patch_systemd.sh relies on it.
 cat > debian/rules << EOF
 #!/usr/bin/make -f
 export DH_VERBOSE = 1
@@ -192,6 +205,7 @@ override_dh_auto_configure:
 	        --with-audit=linux \\
 	        --with-privsep-path=/var/empty \\
 	        --prefix=/usr/local \\
+	        --libexecdir=/usr/local/lib/openssh \\
 	        --sysconfdir=/etc/ssh ${ssl_configure_flags}
 
 override_dh_auto_test:
@@ -213,8 +227,29 @@ EOF
 cat > debian/openssh.install << EOF
 usr/local/bin/*
 usr/local/sbin/*
-usr/local/lib/x86_64-linux-gnu/*
+usr/local/lib/openssh/*
 usr/local/share/man/*
+EOF
+
+# sshd runs sshd-session from disk for every connection, so a running sshd may
+# refuse new logins after an upgrade until it is restarted. Only done when
+# patch_systemd.sh is in use; established sessions are not closed.
+cat > debian/openssh.postinst << 'EOF'
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ] && [ -n "$2" ] && [ -d /run/systemd/system ] \
+	&& [ -e /etc/systemd/system/ssh.service.d/usr-local-sshd.conf ]; then
+	if /usr/local/sbin/sshd -t; then
+		systemctl try-restart ssh || echo "WARNING: could not restart ssh" >&2
+	else
+		echo "WARNING: sshd -t failed, ssh NOT restarted: new logins may fail" >&2
+	fi
+fi
+
+#DEBHELPER#
+
+exit 0
 EOF
 
 cat > debian/control << EOF
@@ -237,4 +272,12 @@ build_deb
 
 echo
 echo "Packages built in ${build_dir}:"
-ls -1 "${build_dir}"/*.deb | grep -v dbgsym
+debs=()
+if [[ ${own_openssl} == yes ]]; then
+	debs+=("${build_dir}/${ssl_pkg}_${openssl_version}-1_${arch}.deb")
+fi
+debs+=("${build_dir}/openssh_${openssh_version}-1_${arch}.deb")
+ls -1 "${debs[@]}"
+echo
+echo "Install with:"
+echo "  ${SUDO:+sudo }apt install ${debs[*]}"

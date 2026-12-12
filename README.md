@@ -51,12 +51,11 @@ OpenSSH 10.2 needs OpenSSL >= 1.1.1. On Debian 9 (OpenSSL 1.1.0) the script also
 builds an `openssl3` package (OpenSSL 3.5 LTS in `/usr/local`) that does not
 replace Debian's `openssl`/`libssl` packages.
 
-```bash
-# Debian 9 (Stretch)
-sudo apt install ./openssl3_${openssl_version}-1_amd64.deb ./openssh_${version}-1_amd64.deb
-# Debian 10 (Buster) and Debian 11 (Bullseye)
-sudo apt install ./openssh_${version}-1_amd64.deb
+The Debian version and architecture are detected automatically. When it finishes,
+the script prints the exact `sudo apt install ...` command for your system. Run
+it, and then:
 
+```bash
 # Point ssh.service to /usr/local/sbin/sshd (systemd drop-in) and freeze
 # Debian's openssh packages. Keep your current session open while testing.
 sudo ./patch_systemd.sh
@@ -68,6 +67,11 @@ at the `/usr/local` `sftp-server`, if it uses Debian's default path. The file is
 backed up first as `/etc/ssh/sshd_config.bak.<timestamp>.<random>`. `--revert`
 changes only that line back, so your later edits are kept: run it **before**
 removing the `openssh` package, or SFTP will stop working.
+
+Upgrading the `openssh` package restarts `ssh` automatically if `patch_systemd.sh`
+is in use. Established sessions are not closed.
+
+On Debian 9, `openssl3` can be built for amd64, arm64, i386 and armhf.
 
 ⚠️ `patch_systemd.sh` puts Debian's openssh packages on hold: apt will no longer
 install their security updates. Keep `/usr/local` up to date by rebuilding with

@@ -13,7 +13,7 @@ dropin=${dropin_dir}/usr-local-sshd.conf
 sshd=/usr/local/sbin/sshd
 debian_sshd=/usr/sbin/sshd
 sshd_config=/etc/ssh/sshd_config
-sftp_server=/usr/local/lib/x86_64-linux-gnu/sftp-server
+sftp_server=/usr/local/lib/openssh/sftp-server
 debian_sftp_server=/usr/lib/openssh/sftp-server
 
 if [[ $(id -u) -ne 0 ]]; then
