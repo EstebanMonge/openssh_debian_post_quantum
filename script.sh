@@ -2,21 +2,22 @@
 # Build post-quantum capable OpenSSH .deb packages (installed into /usr/local)
 # for old Debian releases.
 #
-# If the system OpenSSL is older than 1.1.1 (Debian 9 ships 1.1.0), two
-# packages are built:
+# If the system OpenSSL is older than 3.0 (Debian 9, 10 and 11), two packages
+# are built:
 #   openssl3  OpenSSL 3.5 in /usr/local (does not replace Debian's
 #             openssl/libssl packages; uses the system CA certificates)
 #   openssh   OpenSSH in /usr/local, linked against it, depends on it
 # OpenSSL security fixes then only need a new openssl3 package.
-# Otherwise (Debian 10+) only openssh is built, against the system libssl.
+# Otherwise (Debian 12+) only openssh is built, against the system libssl: an
+# openssl3 package there would replace libssl.so.3 for every other program.
 set -euo pipefail
 
-openssh_version="${OPENSSH_VERSION:-10.2p1}"
+openssh_version="${OPENSSH_VERSION:-10.6p2}"
 openssl_version="${OPENSSL_VERSION:-3.5.10}"
 build_dir="${BUILD_DIR:-$HOME/build_package}"
 # Set SIGN_KEY='Name <mail>' to sign; unset builds unsigned packages.
 sign_key="${SIGN_KEY:-}"
-# auto: build openssl3 only when the system OpenSSL is too old.
+# auto: build openssl3 only when the system OpenSSL is older than 3.0.
 # yes/no: force.
 own_openssl="${OWN_OPENSSL:-auto}"
 
@@ -42,10 +43,10 @@ $SUDO apt-get install -y build-essential zlib1g-dev libssl-dev libpam0g-dev \
 mkdir -p "${build_dir}"
 cd "${build_dir}"
 
-# --- Decide whether the system OpenSSL is good enough (>= 1.1.1) ----------
+# --- Decide whether to use the system OpenSSL (>= 3.0) --------------------
 if [[ ${own_openssl} == auto ]]; then
 	sys_ssl=$(dpkg-query -W -f='${Version}' libssl-dev 2>/dev/null || echo 0)
-	if dpkg --compare-versions "${sys_ssl}" lt 1.1.1; then
+	if dpkg --compare-versions "${sys_ssl}" lt 3.0; then
 		own_openssl=yes
 	else
 		own_openssl=no

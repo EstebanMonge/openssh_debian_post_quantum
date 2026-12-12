@@ -111,6 +111,7 @@ build() {
 	in_chroot "${root}" bash -euc '
 		apt-get install -y $(find /build -maxdepth 1 -name "*.deb" ! -name "*dbgsym*")
 		/usr/local/bin/ssh -V
+		ldd /usr/local/sbin/sshd | grep -F "/usr/local/lib/libcrypto.so.3"
 		/usr/local/bin/ssh -Q kex | grep -x mlkem768x25519-sha256
 		test -x /usr/local/lib/openssh/sftp-server
 		test -x /usr/local/lib/openssh/sshd-session

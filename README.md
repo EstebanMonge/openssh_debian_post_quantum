@@ -47,9 +47,10 @@ But I think that strategy worked… **this repository is a proof of that.**
 
 Build the packages with `./script.sh` (set `SIGN_KEY='Name <mail>'` to sign them).
 
-OpenSSH 10.2 needs OpenSSL >= 1.1.1. On Debian 9 (OpenSSL 1.1.0) the script also
-builds an `openssl3` package (OpenSSL 3.5 LTS in `/usr/local`) that does not
-replace Debian's `openssl`/`libssl` packages.
+On Debian 9, 10 and 11 the script also builds an `openssl3` package (OpenSSL 3.5
+LTS in `/usr/local`), and OpenSSH uses it instead of the old OpenSSL of those
+releases. It does not replace Debian's `openssl`/`libssl` packages, but running
+`openssl` in a shell will use the new `/usr/local/bin/openssl`.
 
 The Debian version and architecture are detected automatically. When it finishes,
 the script prints the exact `sudo apt install ...` command for your system. Run
@@ -84,7 +85,7 @@ architecture of the build machine and are not signed.
 Upgrading the `openssh` package restarts `ssh` automatically if `patch_systemd.sh`
 is in use. Established sessions are not closed.
 
-On Debian 9, `openssl3` can be built for amd64, arm64, i386 and armhf.
+`openssl3` can be built for amd64, arm64, i386 and armhf.
 
 ⚠️ `patch_systemd.sh` puts Debian's openssh packages on hold: apt will no longer
 install their security updates. Keep `/usr/local` up to date by rebuilding with
