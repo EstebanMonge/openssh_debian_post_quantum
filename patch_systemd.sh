@@ -1,7 +1,8 @@
 #!/bin/bash
 # Point Debian's ssh.service at the OpenSSH installed in /usr/local using a
-# systemd drop-in. Nothing owned by the openssh-server package is modified,
-# so the change survives package upgrades.
+# systemd drop-in, so the change survives package upgrades. The "Subsystem sftp"
+# line in /etc/ssh/sshd_config is also pointed at the /usr/local sftp-server;
+# the file is backed up first (sshd_config.bak.<timestamp>).
 #
 #   ./patch_systemd.sh           apply
 #   ./patch_systemd.sh --revert  go back to /usr/sbin/sshd
@@ -10,11 +11,46 @@ set -euo pipefail
 dropin_dir=/etc/systemd/system/ssh.service.d
 dropin=${dropin_dir}/usr-local-sshd.conf
 sshd=/usr/local/sbin/sshd
+debian_sshd=/usr/sbin/sshd
+sshd_config=/etc/ssh/sshd_config
+sftp_server=/usr/local/lib/x86_64-linux-gnu/sftp-server
+debian_sftp_server=/usr/lib/openssh/sftp-server
 
 if [[ $(id -u) -ne 0 ]]; then
 	echo "You need administrator privileges or run this script as root" >&2
 	exit 1
 fi
+
+# set_sftp_server <old path regex> <new path> <sshd used to validate>
+# Change the path of the active "Subsystem sftp" line, keeping its arguments.
+# The file is only touched if the result is valid, and is backed up first.
+set_sftp_server() {
+	local old_re=$1 new=$2 check_sshd=$3 tmp backup
+	tmp=$(mktemp)
+	sed -E "s#^([[:space:]]*subsystem[[:space:]]+sftp[[:space:]]+\"?)(${old_re})([\"[:space:]]|\$)#\1${new}\3#I" \
+		"${sshd_config}" > "${tmp}"
+	if cmp -s "${sshd_config}" "${tmp}"; then
+		rm -f "${tmp}"
+		echo "${sshd_config}: no sftp subsystem path to change"
+		return 0
+	fi
+	if [[ ! -x ${new} ]]; then
+		rm -f "${tmp}"
+		echo "${new} not found; ${sshd_config} not changed" >&2
+		exit 1
+	fi
+	if ! "${check_sshd}" -t -f "${tmp}"; then
+		rm -f "${tmp}"
+		echo "${check_sshd} rejects the new configuration; ${sshd_config} not changed" >&2
+		exit 1
+	fi
+	backup=$(mktemp "${sshd_config}.bak.$(date +%Y%m%d-%H%M%S).XXXX")
+	cp -p "${sshd_config}" "${backup}"
+	# cat, not mv: keeps owner, permissions and symlinks.
+	cat "${tmp}" > "${sshd_config}"
+	rm -f "${tmp}"
+	echo "${sshd_config}: sftp subsystem now uses ${new} (backup: ${backup})"
+}
 
 # Debian openssh packages present on this system (held while patched).
 held_pkgs=()
@@ -25,6 +61,10 @@ for p in openssh-server openssh-client openssh-sftp-server; do
 done
 
 if [[ ${1:-} == --revert ]]; then
+	# Edit the line instead of restoring the backup, so that changes made to
+	# sshd_config since then are kept. sshd -t needs /run/sshd.
+	mkdir -p -m 755 /run/sshd
+	set_sftp_server "${sftp_server}" "${debian_sftp_server}" "${debian_sshd}"
 	if (( ${#held_pkgs[@]} )); then
 		apt-mark unhold "${held_pkgs[@]}"
 	fi
@@ -49,6 +89,9 @@ if ! "${sshd}" -t; then
 	echo "${sshd} -t failed with /etc/ssh/sshd_config; not switching" >&2
 	exit 1
 fi
+
+# /usr/lib/sftp-server is Debian's compatibility symlink.
+set_sftp_server "/usr/lib/sftp-server|${debian_sftp_server}" "${sftp_server}" "${sshd}"
 
 mkdir -p "${dropin_dir}"
 # Quoted 'EOF': $SSHD_OPTS and $MAINPID must reach systemd literally.

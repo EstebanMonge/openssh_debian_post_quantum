@@ -63,6 +63,28 @@ sudo ./patch_systemd.sh
 # Undo: sudo ./patch_systemd.sh --revert
 ```
 
+`patch_systemd.sh` also points the `Subsystem sftp` line of `/etc/ssh/sshd_config`
+at the `/usr/local` `sftp-server`, if it uses Debian's default path. The file is
+backed up first as `/etc/ssh/sshd_config.bak.<timestamp>.<random>`. `--revert`
+changes only that line back, so your later edits are kept: run it **before**
+removing the `openssh` package, or SFTP will stop working.
+
 ⚠️ `patch_systemd.sh` puts Debian's openssh packages on hold: apt will no longer
 install their security updates. Keep `/usr/local` up to date by rebuilding with
 `script.sh` (for OpenSSL fixes, only the `openssl3` package needs a rebuild).
+
+⚠️ **`/etc/hosts.allow` and `/etc/hosts.deny` stop working for SSH.** Debian
+patches TCP wrappers support into its own `sshd`, but upstream OpenSSH removed it
+in 6.7, so the `sshd` built here **silently ignores** both files. If you restrict
+SSH access with them (including tools that write to `hosts.deny`, such as
+DenyHosts), those restrictions are lost as soon as you run `patch_systemd.sh`.
+
+Check for existing rules **before** switching:
+
+```bash
+grep -vE '^[[:space:]]*(#|$)' /etc/hosts.allow /etc/hosts.deny
+```
+
+Move any rule that applies to `sshd` (including `ALL`) to your firewall
+(nftables/iptables) or to `/etc/ssh/sshd_config`, for example
+`AllowUsers *@192.0.2.0/24`.
