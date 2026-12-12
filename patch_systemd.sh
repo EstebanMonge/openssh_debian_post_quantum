@@ -52,10 +52,11 @@ set_sftp_server() {
 	echo "${sshd_config}: sftp subsystem now uses ${new} (backup: ${backup})"
 }
 
-# Debian openssh packages present on this system (held while patched).
+# Debian openssh packages present on this system (held while patched). Their
+# status is "install ok installed", or "hold ok installed" once held.
 held_pkgs=()
 for p in openssh-server openssh-client openssh-sftp-server; do
-	if dpkg-query -W -f='${Status}' "${p}" 2>/dev/null | grep -q 'install ok installed'; then
+	if dpkg-query -W -f='${Status}' "${p}" 2>/dev/null | grep -q ' ok installed'; then
 		held_pkgs+=("${p}")
 	fi
 done
@@ -114,7 +115,8 @@ fi
 
 systemctl daemon-reload
 systemctl restart ssh
-systemctl --no-pager status ssh | head -n 5
+# Not piped to head: with pipefail, closing the pipe early ends the script.
+systemctl --no-pager --lines=0 status ssh
 
 cat >&2 << EOF
 
