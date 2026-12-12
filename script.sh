@@ -186,6 +186,8 @@ fi
 #  - --with-ssl-engine dropped: ENGINE is deprecated in OpenSSL 3.
 #  - --libexecdir: same path on every architecture (debhelper's default has
 #    the multiarch triplet). patch_systemd.sh relies on it.
+#  - --with-xauth: otherwise X11 forwarding breaks if xauth is not installed
+#    on the build system.
 cat > debian/rules << EOF
 #!/usr/bin/make -f
 export DH_VERBOSE = 1
@@ -206,6 +208,7 @@ override_dh_auto_configure:
 	        --with-privsep-path=/var/empty \\
 	        --prefix=/usr/local \\
 	        --libexecdir=/usr/local/lib/openssh \\
+	        --with-xauth=/usr/bin/xauth \\
 	        --sysconfdir=/etc/ssh ${ssl_configure_flags}
 
 override_dh_auto_test:

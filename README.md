@@ -68,6 +68,19 @@ backed up first as `/etc/ssh/sshd_config.bak.<timestamp>.<random>`. `--revert`
 changes only that line back, so your later edits are kept: run it **before**
 removing the `openssh` package, or SFTP will stop working.
 
+### Build for all versions on one machine
+
+`./build_all.sh` builds the packages for Debian 9, 10 and 11 on a newer Debian
+(such as 13), and leaves them in `output/debian9`, `output/debian10` and
+`output/debian11`. It asks for your `sudo` password once and needs no arguments.
+
+Each version is built in a chroot, a plain directory with a minimal installation
+of that Debian. They are created in `/srv/chroot/openssh-debian*` the first time
+and reused later; delete them whenever you want. Packages are built for the
+architecture of the build machine and are not signed.
+
+### Notes
+
 Upgrading the `openssh` package restarts `ssh` automatically if `patch_systemd.sh`
 is in use. Established sessions are not closed.
 
