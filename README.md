@@ -57,8 +57,8 @@ the script prints the exact `sudo apt install ...` command for your system. Run
 it, and then:
 
 ```bash
-# Point ssh.service to /usr/local/sbin/sshd (systemd drop-in) and freeze
-# Debian's openssh packages. Keep your current session open while testing.
+# Point ssh.service to /usr/local/sbin/sshd (systemd drop-in).
+# Keep your current session open while testing.
 sudo ./patch_systemd.sh
 # Undo: sudo ./patch_systemd.sh --revert
 ```
@@ -136,9 +136,16 @@ is in use. Established sessions are not closed.
 
 `openssl3` can be built for amd64, arm64, i386 and armhf.
 
-⚠️ `patch_systemd.sh` puts Debian's openssh packages on hold: apt will no longer
-install their security updates. Keep `/usr/local` up to date by rebuilding with
-`script.sh` (for OpenSSL fixes, only the `openssl3` package needs a rebuild).
+⚠️ apt does not update the packages built here: keep `/usr/local` up to date by
+rebuilding with `script.sh` (for OpenSSL fixes, only the `openssl3` package needs
+a rebuild) and `nginx.sh`.
+
+Debian's own openssh and nginx packages are not put on hold: their upgrades do not
+remove the systemd drop-ins, and restarting the services keeps using
+`/usr/local`. If an upgrade asks about `sshd_config` or `nginx.conf`, keep your
+version. Earlier versions of `patch_systemd.sh` held the openssh packages;
+`--revert` releases them, or run
+`sudo apt-mark unhold openssh-server openssh-client openssh-sftp-server`.
 
 ⚠️ **`/etc/hosts.allow` and `/etc/hosts.deny` stop working for SSH.** Debian
 patches TCP wrappers support into its own `sshd`, but upstream OpenSSH removed it
@@ -155,3 +162,4 @@ grep -vE '^[[:space:]]*(#|$)' /etc/hosts.allow /etc/hosts.deny
 Move any rule that applies to `sshd` (including `ALL`) to your firewall
 (nftables/iptables) or to `/etc/ssh/sshd_config`, for example
 `AllowUsers *@192.0.2.0/24`.
+

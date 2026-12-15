@@ -4,6 +4,10 @@
 # line in /etc/ssh/sshd_config is also pointed at the /usr/local sftp-server;
 # the file is backed up first (sshd_config.bak.<timestamp>).
 #
+# Debian's openssh packages are not put on hold: their upgrades do not touch the
+# drop-in, and restarting ssh.service then starts /usr/local/sbin/sshd anyway.
+# Versions of this script before 2026-12-15 held them: --revert releases them.
+#
 #   ./patch_systemd.sh           apply
 #   ./patch_systemd.sh --revert  go back to /usr/sbin/sshd
 set -euo pipefail
@@ -52,11 +56,11 @@ set_sftp_server() {
 	echo "${sshd_config}: sftp subsystem now uses ${new} (backup: ${backup})"
 }
 
-# Debian openssh packages present on this system (held while patched). Their
-# status is "install ok installed", or "hold ok installed" once held.
+# Debian openssh packages held by an earlier version of this script. The
+# dpkg status of a held package is "hold ok installed".
 held_pkgs=()
 for p in openssh-server openssh-client openssh-sftp-server; do
-	if dpkg-query -W -f='${Status}' "${p}" 2>/dev/null | grep -q ' ok installed'; then
+	if dpkg-query -W -f='${Status}' "${p}" 2>/dev/null | grep -q '^hold ok installed'; then
 		held_pkgs+=("${p}")
 	fi
 done
@@ -108,11 +112,6 @@ ExecReload=/usr/local/sbin/sshd -t
 ExecReload=/bin/kill -HUP $MAINPID
 EOF
 
-# Freeze the Debian openssh packages so apt does not touch the setup.
-if (( ${#held_pkgs[@]} )); then
-	apt-mark hold "${held_pkgs[@]}"
-fi
-
 systemctl daemon-reload
 systemctl restart ssh
 # Not piped to head: with pipefail, closing the pipe early ends the script.
@@ -121,14 +120,18 @@ systemctl --no-pager --lines=0 status ssh
 cat >&2 << EOF
 
 ************************************************************************
-** WARNING: Debian OpenSSH package updates are now FROZEN (apt-mark hold):
-**   ${held_pkgs[*]:-none installed}
-** apt will NOT install security updates for these packages anymore.
-** The running sshd is /usr/local/sbin/sshd: you must update it yourself
-** by rebuilding the package with script.sh (OpenSSH and OpenSSL).
+** The running sshd is /usr/local/sbin/sshd: apt does not update it.
+** You must update it yourself by rebuilding the packages with script.sh
+** (OpenSSH and OpenSSL) when new versions are released.
+** Debian's openssh packages can still be upgraded: the change is kept.
 ** To undo everything:  $0 --revert
 ************************************************************************
 EOF
+if (( ${#held_pkgs[@]} )); then
+	echo >&2
+	echo "Still on hold from an earlier version of this script: ${held_pkgs[*]}" >&2
+	echo "Not needed anymore. To release them: apt-mark unhold ${held_pkgs[*]}" >&2
+fi
 echo
 echo "Keep your current session open and test a NEW login before logging out."
 echo "Check PQ kex with: ssh -v <host> 2>&1 | grep 'kex: algorithm'"
