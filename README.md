@@ -14,6 +14,19 @@ This repository provides **custom OpenSSH builds for Debian** that:
 - **Include post-quantum cryptography support**, bringing modern protection to your old neighborhood friend. 🛠️💻
 
 ---
+## ⚠️ Disclaimer
+
+This is a personal project, shared as it is in case it helps someone. It comes
+with **no warranty and no support**: use it at your own risk, and test it on a
+non-production machine first. You are responsible for your servers, including
+keeping the packages you build up to date: apt does not update them, so rebuild
+them when OpenSSH, OpenSSL or nginx publish security fixes. Issues and pull
+requests are welcome, but there is no promise of a reply or a fix.
+
+The long-term fix is to upgrade to a current Debian release, which includes
+post-quantum key exchange for OpenSSH and OpenSSL.
+
+---
 ## 💭 A Thought
 
 Here I can only remember that old cartoon *Animaniacs* with the segment: **“Good Idea, Bad Idea.”**
@@ -163,3 +176,11 @@ Move any rule that applies to `sshd` (including `ALL`) to your firewall
 (nftables/iptables) or to `/etc/ssh/sshd_config`, for example
 `AllowUsers *@192.0.2.0/24`.
 
+---
+## 🍺 License
+
+[Beerware](LICENSE), with a coffee: do whatever you want with these scripts. If we
+meet some day and you think they were worth it, buy me a beer or a coffee. ☕
+
+They come with no warranty: see the Disclaimer section above and [LICENSE](LICENSE).
+OpenSSH, OpenSSL and nginx keep their own licenses.

@@ -1,0 +1,20 @@
+"THE BEER-WARE LICENSE" (Revision 42, with a coffee and no warranty)
+
+Esteban Monge <estebanmonge@riseup.net> wrote these files. As long as you
+retain this notice you can do whatever you want with this stuff. If we meet
+some day, and you think this stuff is worth it, you can buy me a beer or a
+coffee in return.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. YOU USE IT AT
+YOUR OWN RISK, AND YOU ARE RESPONSIBLE FOR THE SYSTEMS YOU USE IT ON.
+
+This license covers the scripts and documentation of this repository only.
+OpenSSH, OpenSSL and nginx, which the scripts download and build, keep their
+own licenses.
+
+Original Beer-ware license (Revision 42) by Poul-Henning Kamp.
