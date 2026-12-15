@@ -69,11 +69,60 @@ backed up first as `/etc/ssh/sshd_config.bak.<timestamp>.<random>`. `--revert`
 changes only that line back, so your later edits are kept: run it **before**
 removing the `openssh` package, or SFTP will stop working.
 
+### nginx
+
+OpenSSH is not the only service without post-quantum protection: HTTPS needs it
+too, and it needs OpenSSL 3.5 inside nginx. `nginx.sh` builds the latest stable
+nginx as an `nginx-pq` package, linked against the `openssl3` package. It offers
+the post-quantum key exchange `X25519MLKEM768` to browsers, which current
+Chrome, Firefox, Edge and Safari use; older clients fall back to the usual one.
+
+Run `./script.sh` first, then `./nginx.sh` (it also installs `openssl3-dev`, the
+OpenSSL headers: install that package only on build machines). Then, on a server
+with Debian's nginx installed:
+
+```bash
+sudo apt install ./openssl3_*.deb ./nginx-pq_*.deb
+# Point nginx.service to /usr/local/sbin/nginx (systemd drop-in)
+sudo ./patch_nginx.sh
+# Undo: sudo ./patch_nginx.sh --revert
+```
+
+`patch_nginx.sh` uses your existing configuration, sites and certificates. It
+changes two things in `/etc/nginx/nginx.conf`, after backing it up:
+- It turns off Debian's module files (`modules-enabled`): Debian's modules cannot
+  be loaded by the new nginx, so the same features (geoip, image_filter, xslt,
+  stream, mail) are built into it.
+- It adds TLS 1.3 to `ssl_protocols`: post-quantum key exchange only exists in
+  TLS 1.3, which Debian 9 and 10 leave out by default. If a site or certbot sets
+  its own `ssl_protocols` without TLSv1.3, the script lists it: add it there.
+
+Nothing is changed if the new nginx rejects the configuration, for example
+because a site uses a module that `nginx-pq` does not include (on Debian 9 and 10:
+auth-pam, dav-ext, echo, upstream-fair, subs-filter). If it does not start,
+everything is switched back. nginx is restarted, so open connections are closed.
+
+On Debian 9, Debian's own nginx does not know TLS 1.3: before `--revert`, remove
+`TLSv1.3` from the `ssl_protocols` lines you added it to (`--revert` refuses to
+run until then, and nothing is changed).
+
+⚠️ With OpenSSL 3, TLS 1.0 and 1.1 no longer work: very old clients (such as
+Android 4.3 or Internet Explorer 10) cannot connect anymore.
+
+Check a server with:
+
+```bash
+/usr/local/bin/openssl s_client -connect example.org:443 </dev/null 2>&1 | grep -i 'group'
+```
+
+It should print `Negotiated TLS1.3 group: X25519MLKEM768`.
+
 ### Build for all versions on one machine
 
-`./build_all.sh` builds the packages for Debian 9, 10 and 11 on a newer Debian
-(such as 13), and leaves them in `output/debian9`, `output/debian10` and
-`output/debian11`. It asks for your `sudo` password once and needs no arguments.
+`./build_all.sh` builds all the packages (OpenSSH, OpenSSL and nginx) for
+Debian 9, 10 and 11 on a newer Debian (such as 13), and leaves them in
+`output/debian9`, `output/debian10` and `output/debian11`. It asks for your
+`sudo` password once and needs no arguments.
 
 Each version is built in a chroot, a plain directory with a minimal installation
 of that Debian. They are created in `/srv/chroot/openssh-debian*` the first time

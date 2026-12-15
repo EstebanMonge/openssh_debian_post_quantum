@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the packages for Debian 9, 10 and 11 on a newer Debian (e.g. 13).
 #
-# Each version is built by script.sh inside a chroot: a plain directory with a
+# Each version is built by script.sh and nginx.sh inside a chroot: a plain directory with a
 # minimal installation of that Debian, created the first time and then reused.
 # The packages are left in output/debian9, output/debian10 and output/debian11.
 #
@@ -13,7 +13,7 @@ set -euo pipefail
 # password prompt in the middle of a long build.
 if [[ $(id -u) -ne 0 ]]; then
 	command -v sudo >/dev/null || { echo "Install sudo or run this script as root" >&2; exit 1; }
-	exec sudo --preserve-env=OPENSSH_VERSION,OPENSSL_VERSION,CHROOT_DIR \
+	exec sudo --preserve-env=OPENSSH_VERSION,OPENSSL_VERSION,NGINX_VERSION,CHROOT_DIR \
 		"$(readlink -f "$0")" "$@"
 fi
 
@@ -44,6 +44,8 @@ openssh_version="${OPENSSH_VERSION:-$(default_version openssh_version)}"
 openssl_version="${OPENSSL_VERSION:-$(default_version openssl_version)}"
 [[ -n ${openssh_version} && -n ${openssl_version} ]] \
 	|| { echo "Could not read the versions from script.sh" >&2; exit 1; }
+nginx_version="${NGINX_VERSION:-$(sed -nE 's/^nginx_version="\$\{NGINX_VERSION:-([^}]+)\}"$/\1/p' "${here}/nginx.sh")}"
+[[ -n ${nginx_version} ]] || { echo "Could not read the version from nginx.sh" >&2; exit 1; }
 
 # Run a command inside a chroot. The private PID and mount namespaces make
 # /proc and any leftover process disappear when it ends, even if it fails.
@@ -56,6 +58,7 @@ in_chroot() {
 		PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
 		DEBIAN_FRONTEND=noninteractive BUILD_DIR=/build \
 		OPENSSH_VERSION="${openssh_version}" OPENSSL_VERSION="${openssl_version}" \
+		NGINX_VERSION="${nginx_version}" \
 		"$@"
 }
 
@@ -97,15 +100,18 @@ build() {
 	in_chroot "${root}" apt-get update
 	in_chroot "${root}" apt-get -y dist-upgrade
 	# Left installed only if a previous run failed during the test below.
-	in_chroot "${root}" dpkg --purge openssh openssl3 2>/dev/null || true
+	in_chroot "${root}" dpkg --purge nginx-pq openssh openssl3-dev openssl3 2>/dev/null || true
 
 	rm -rf --one-file-system "${root}/build"
 	mkdir "${root}/build"
 	cp "${sources}/openssh-${openssh_version}.tar.gz" \
 		"${sources}/openssl-${openssl_version}.tar.gz" \
-		"${sources}/openssl-${openssl_version}.tar.gz.sha256" "${root}/build/"
-	install -m 755 "${here}/script.sh" "${root}/build/script.sh"
+		"${sources}/openssl-${openssl_version}.tar.gz.sha256" \
+		"${sources}/nginx-${nginx_version}.tar.gz" "${root}/build/"
+	install -m 755 "${here}/script.sh" "${here}/nginx.sh" "${root}/build/"
 	in_chroot "${root}" /build/script.sh
+	# Installs openssl3 and openssl3-dev from the packages just built.
+	in_chroot "${root}" /build/nginx.sh
 
 	echo "=== Debian ${v}: testing the packages"
 	in_chroot "${root}" bash -euc '
@@ -119,7 +125,36 @@ build() {
 		mkdir -p /var/empty
 		getent passwd sshd >/dev/null || useradd -r -d /run/sshd -s /usr/sbin/nologin sshd
 		/usr/local/sbin/sshd -t -f /dev/null -h /build/test_key
-		dpkg --purge openssh
+
+		# nginx: a TLS server on localhost must negotiate X25519MLKEM768.
+		ldd /usr/local/sbin/nginx | grep -F "/usr/local/lib/libssl.so.3"
+		/usr/local/sbin/nginx -V 2>&1 | head -2
+		t=/build/nginx_test; mkdir -p $t /var/lib/nginx /var/log/nginx
+		/usr/local/bin/openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
+			-nodes -subj /CN=localhost -days 1 -keyout $t/key -out $t/crt 2>/dev/null
+		cat > $t/nginx.conf <<CONF
+pid $t/pid;
+error_log $t/error.log;
+events {}
+http {
+	access_log off;
+	server {
+		listen 127.0.0.1:8443 ssl;
+		ssl_certificate $t/crt;
+		ssl_certificate_key $t/key;
+		return 200 "ok\\n";
+	}
+}
+CONF
+		/usr/local/sbin/nginx -t -c $t/nginx.conf
+		/usr/local/sbin/nginx -c $t/nginx.conf
+		sleep 1
+		out=$(/usr/local/bin/openssl s_client -connect 127.0.0.1:8443 -brief </dev/null 2>&1 || true)
+		/usr/local/sbin/nginx -c $t/nginx.conf -s quit
+		echo "$out" | grep -iE "protocol|group|temp key"
+		echo "$out" | grep -q X25519MLKEM768
+
+		dpkg --purge nginx-pq openssh openssl3-dev
 		if dpkg -s openssl3 >/dev/null 2>&1; then dpkg --purge openssl3; fi'
 
 	rm -rf "${dest}"
@@ -137,6 +172,7 @@ ssl_url="https://github.com/openssl/openssl/releases/download/openssl-${openssl_
 download "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-${openssh_version}.tar.gz"
 download "${ssl_url}/openssl-${openssl_version}.tar.gz"
 download "${ssl_url}/openssl-${openssl_version}.tar.gz.sha256"
+download "https://nginx.org/download/nginx-${nginx_version}.tar.gz"
 
 for v in "${versions[@]}"; do
 	build "${v}"
