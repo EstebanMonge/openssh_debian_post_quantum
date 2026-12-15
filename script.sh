@@ -2,11 +2,12 @@
 # Build post-quantum capable OpenSSH .deb packages (installed into /usr/local)
 # for old Debian releases.
 #
-# If the system OpenSSL is older than 3.0 (Debian 9, 10 and 11), two packages
+# If the system OpenSSL is older than 3.0 (Debian 9, 10 and 11), these packages
 # are built:
-#   openssl3  OpenSSL 3.5 in /usr/local (does not replace Debian's
-#             openssl/libssl packages; uses the system CA certificates)
-#   openssh   OpenSSH in /usr/local, linked against it, depends on it
+#   openssl3      OpenSSL 3.5 in /usr/local (does not replace Debian's
+#                 openssl/libssl packages; uses the system CA certificates)
+#   openssl3-dev  its headers, used by nginx.sh to build nginx
+#   openssh       OpenSSH in /usr/local, linked against it, depends on it
 # OpenSSL security fixes then only need a new openssl3 package.
 # Otherwise (Debian 12+) only openssh is built, against the system libssl: an
 # openssl3 package there would replace libssl.so.3 for every other program.
@@ -128,6 +129,16 @@ usr/local/lib/engines-3
 usr/local/lib/ossl-modules
 EOF
 
+	# Headers in /usr/local/include come before /usr/include: install it only
+	# on build machines.
+	cat > debian/${ssl_pkg}-dev.install << EOF
+usr/local/include/openssl
+usr/local/lib/libcrypto.so
+usr/local/lib/libssl.so
+usr/local/lib/pkgconfig
+usr/local/lib/cmake
+EOF
+
 	# /usr/local/lib is in Debian's ld.so.conf: refresh the linker cache.
 	echo "activate-noawait ldconfig" > debian/${ssl_pkg}.triggers
 
@@ -147,6 +158,15 @@ Description: OpenSSL ${openssl_version} (/usr/local)
  Upstream OpenSSL ${openssl_version} (LTS) built for legacy Debian releases,
  installed under /usr/local. It does not replace Debian's openssl/libssl
  packages; it uses the system CA certificates in /usr/lib/ssl.
+
+Package: ${ssl_pkg}-dev
+Section: libdevel
+Architecture: any
+Depends: ${ssl_pkg} (= \${binary:Version}), \${misc:Depends}
+Description: OpenSSL ${openssl_version} (/usr/local) - development files
+ Headers and libraries to build programs against ${ssl_pkg}. They are
+ installed in /usr/local/include, which the compiler searches before
+ /usr/include: install this package only on build machines.
 EOF
 	build_deb
 	cd "${build_dir}"
